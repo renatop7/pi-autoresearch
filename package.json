@@ -40,13 +40,16 @@
     "skills",
     "assets",
     "README.md",
+    "ports/README.md",
     "CHANGELOG.md",
     "LICENSE",
     "package.json"
   ],
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "model": "node formal/check.mjs"
+    "model": "node formal/check.mjs",
+    "build:ports": "node ports/build.mjs",
+    "test:ports": "npm run build:ports && node --test ports/tests/*.test.mjs"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
@@ -58,6 +61,8 @@
     "@earendil-works/pi-ai": "^1.7.0",
     "@earendil-works/pi-coding-agent": "^1.7.0",
     "@earendil-works/pi-tui": "^1.7.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "esbuild": "0.28.2",
     "typebox": "^1.4.0"
   }
 }

@@ -29,6 +29,7 @@ jobs:
       # TLC checks the loop's model and prints the table the tests hold the code to.
       - run: pnpm model
       - run: pnpm test
+      - run: pnpm test:ports
       - run: pnpm --dir site install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir site build
       - run: test -f site/build/index.html -a -f site/build/configuration.html -a -f site/build/recordings/casts.js

@@ -155,6 +155,8 @@ All session files live in a single `.auto/` subfolder at the working-directory r
 
 ## Install
 
+**Claude Code, Codex, or Google Antigravity?** This fork ships native plugin adapters using the same experiment engine. See [installation and host parity](ports/README.md). The original Pi package still works:
+
 ```bash
 pi install npm:pi-autoresearch
 ```

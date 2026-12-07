@@ -825,7 +825,7 @@ function readCompactAtTokens(cwd: string): number | null {
  * Reads workingDir from the config file (.auto/config.json) in ctxCwd.
  * Returns ctxCwd if not set. Supports relative (resolved against ctxCwd) and absolute paths.
  */
-function resolveWorkDir(ctxCwd: string): string {
+export function resolveWorkDir(ctxCwd: string): string {
   const config = readConfig(ctxCwd);
   if (!config.workingDir) return ctxCwd;
   return path.isAbsolute(config.workingDir)
@@ -1576,11 +1576,15 @@ function renderDashboardLines(
 // Extension
 // ---------------------------------------------------------------------------
 
-export default function autoresearchExtension(pi: ExtensionAPI) {
+export default function autoresearchExtension(pi: ExtensionAPI, options?: {
+  openBrowser?: boolean;
+  watchDashboard?: boolean;
+  shortcuts?: false;
+}) {
   const BENCHMARK_GUARDRAIL =
     "Be careful not to overfit to the benchmarks and do not cheat on the benchmarks.";
 
-  const shortcuts = resolveAutoresearchShortcuts();
+  const shortcuts = options?.shortcuts === false ? {} : resolveAutoresearchShortcuts();
 
   // The widget shows the first hint that fits its width, so a configured
   // shortcut must come before the longer subcommand or it is never shown.
@@ -4270,6 +4274,10 @@ function buildHistoryAnnotations(
   let dashboardServerHtmlPath: string | null = null;
   let dashboardExportDir: string | null = null;
   const dashboardSseClients = new Set<ServerResponse>();
+  let dashboardWatchPaths: string[] = [];
+  const onDashboardFileChange = () => {
+    if (dashboardServerWorkDir) broadcastDashboardUpdate(dashboardServerWorkDir);
+  };
 
   function cleanupDashboardExportDir(dir: string | null): void {
     if (!dir) return;
@@ -4294,6 +4302,8 @@ function buildHistoryAnnotations(
   }
 
   function stopDashboardServer(): void {
+    for (const file of dashboardWatchPaths) fs.unwatchFile(file, onDashboardFileChange);
+    dashboardWatchPaths = [];
     for (const client of dashboardSseClients) {
       try { client.end(); } catch { /* ignore */ }
     }
@@ -4459,8 +4469,14 @@ function buildHistoryAnnotations(
       const { exportDir, htmlPath } = writeDashboardFile(workDir);
       const port = await startStaticServer(workDir, htmlPath, exportDir);
       dashboardServerConfigDir = ctx.cwd;
+      if (options?.watchDashboard && dashboardWatchPaths.length === 0) {
+        dashboardWatchPaths = [jsonlPath, sessionFilePath(ctx.cwd, "config")];
+        for (const file of dashboardWatchPaths) {
+          fs.watchFile(file, { interval: 500, persistent: false }, onDashboardFileChange);
+        }
+      }
       const url = `http://127.0.0.1:${port}`;
-      openInBrowser(url);
+      if (options?.openBrowser !== false) openInBrowser(url);
       ctx.ui.notify(`Dashboard at ${url} (live updates)`, "info");
     } catch (error) {
       ctx.ui.notify(
@@ -4587,4 +4603,31 @@ function buildHistoryAnnotations(
       });
     },
   });
+
+  // Non-Pi hosts adapt the same engine. Only the lifecycle cursor needs a
+  // checkpoint when a host invokes hooks in a new process; the run state is
+  // always reconstructed by the normal session_start handler.
+  return {
+    checkpoint(ctx: ExtensionContext) {
+      const runtime = getRuntime(ctx);
+      return { loop: runtime.loop, iterationStartedAt: runtime.iterationStartedAt };
+    },
+    restoreCheckpoint(ctx: ExtensionContext, checkpoint: { loop: loop.State; iterationStartedAt?: number }) {
+      const runtime = getRuntime(ctx);
+      runtime.loop = checkpoint.loop;
+      runtime.iterationStartedAt = checkpoint.iterationStartedAt;
+      syncGatedTools(runtime.loop.phase !== "off");
+    },
+    dashboard(ctx: ExtensionContext, width: number, theme: Theme) {
+      return renderDashboardLines(getRuntime(ctx).state, width, theme, 0);
+    },
+    config(ctx: ExtensionContext, patch?: Partial<AutoresearchConfig>) {
+      if (!patch) return readConfig(ctx.cwd);
+      ensureAutoGitExcluded(ctx.cwd, AUTO_DIR);
+      const config = writeConfigPatch(ctx.cwd, patch);
+      recordSettings(ctx);
+      broadcastDashboardUpdate(resolveWorkDir(ctx.cwd));
+      return config;
+    },
+  };
 }
